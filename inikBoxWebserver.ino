@@ -22,6 +22,8 @@ float temperatur = 0.0;
 float feuchte    = 0.0;
 float druck      = 0.0;
 
+String nachricht = "Es gibt noch keine Nachricht";
+
 void messen() {
   temperatur = bmp.readTemperature();
   sensors_event_t f, t;
@@ -52,15 +54,16 @@ void zeigeAufDisplay() {
     display.setCursor(0, 28);
     display.print(druck, 1);
     display.print(" hPa");
+  } else if (menuIndex == 3) {
+    display.setCursor(0, 12);
+    display.print("Nachricht:");
+    display.setCursor(0, 28);
+    display.print(nachricht);
   }
 
   display.setFont(u8g2_font_4x6_tf);
   display.setCursor(0, 46);
-  if (WiFi.status() == WL_CONNECTED) {
-    display.print(WiFi.localIP());
-  } else {
-    display.print("kein WLAN");
-  }
+  display.print(WiFi.softAPIP());
   display.sendBuffer();
 }
 
@@ -75,12 +78,42 @@ void sendeSeite() {
     seite += "<p style='color:red;'><b>Warnung: Luftfeuchtigkeit liegt unter 30% oder ueber 60%!</b></p>";
   }
   seite += "<p><a href='/weiter'>Naechste Seite</a> | <a href='/start'>Zurueck zum Start</a></p>";
+  seite += "<hr>";
+  seite += "<form action='/nachricht' method='post'><input name='text' maxlength='40'> <button>Senden</button></form>";
+  seite += "<p>Aktuelle Nachricht: " + nachricht + "</p>";
+  seite += "<p><a href='/ueber'>Über diese Box</a></p>";
   seite += "</body></html>";
   server.send(200, "text/html", seite);
 }
 
+void nimmNachricht() {
+  nachricht = server.arg("text");
+  menuIndex = 3;
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
+void sendeUeber() {
+  String seite = R"(<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>Über diese Box</title></head><body>
+  <h1>Über diese Box</h1>
+  <h2>Steckbrief</h2>
+  <p>Beim langen Lernen oder Zocken am Schreibtisch vergesse ich oft rechtzeitig zu lüften, wodurch die Luft stickig wird, meine Konzentration nachlässt und sich im Winter Feuchtigkeit an den Wänden sammeln kann, was dann zu Schimmel führen kann. Davon profitiere vor allem ich selbst im Alltag. Meine erweiterte IniK-Box überwacht das Raumklima dauerhaft, zeigt die Werte direkt am Schreibtisch an und warnt mich rechtzeitig optisch, per Ton oder per Handy-Benachrichtigung ans Stoßlüften. Anders als eine normale Wetterstation aus dem Kaufhaus ist sie kein geschlossenes System, sondern frei programmierbar, um eigene Sensoren (z. B. CO2) erweiterbar und kann Daten exportieren oder an ein Dashboard senden.</p>
+  <h2>Ziele</h2>
+  <ul>
+    <li>Temperatur, Luftfeuchtigkeit und Luftdruck messen</li>
+    <li>Aktuelle Werte auf dem Display anzeigen</li>
+    <li>Aus Temperatur und Luftfeuchtigkeit eine Lüftungsempfehlung berechnen und anzeigen</li>
+    <li>Verlauf der Werte in einem Dashboard (z. B. ThingsBoard) speichern und anzeigen</li>
+    <li>Automatische Alarme per Telegram-Bot ans Handy schicken</li>
+    <li>Messen, wie verbraucht/stickig die Luft wirklich ist (CO2-Sensor, z. B. SCD40)</li>
+    <li>Akustische Erinnerung ans Fensteröffnen (kleiner Buzzer)</li>
+  </ul>
+  <p><a href='/'>Zurück zu den Messwerten</a></p></body></html>)";
+  server.send(200, "text/html", seite);
+}
+
 void handleWeiter() {
-  menuIndex = (menuIndex + 1) % 3;
+  menuIndex = (menuIndex + 1) % 4;
   sendeSeite();
 }
 
@@ -98,15 +131,16 @@ void setup() {
   aht.begin();
   bmp.begin(0x77);
   display.begin();
+  display.enableUTF8Print();
 
-  WiFi.begin(WLAN_NAME, WLAN_PASSWORT);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-  }
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP("IniK-Box-Nick", "passwort123");
 
   server.on("/", sendeSeite);
   server.on("/weiter", handleWeiter);
   server.on("/start", handleStart);
+  server.on("/nachricht", HTTP_POST, nimmNachricht);
+  server.on("/ueber", sendeUeber);
   server.begin();
 }
 
@@ -114,7 +148,7 @@ void loop() {
   server.handleClient();
 
   if (digitalRead(TASTER_SCHWARZ) == LOW) {
-    menuIndex = (menuIndex + 1) % 3;
+    menuIndex = (menuIndex + 1) % 4;
     delay(200);
   }
   if (digitalRead(TASTER_ROT) == LOW) {
